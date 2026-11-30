@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!app.py
+!finsight/
+!finsight/**
+!demo_data/
+!demo_data/financial_sample.csv
+!skills/
+!skills/**
+!.streamlit/
+!.streamlit/config.toml
+**/__pycache__/
+**/*.pyc
