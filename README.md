@@ -1,4 +1,5 @@
-﻿# FinSight AI
+[README.md](https://github.com/user-attachments/files/36788013/README.md)
+# FinSight AI
 
 FinSight AI is a financial analysis copilot for Excel and CSV. It turns uploaded workbooks into dashboards, explains what contributed to changes in revenue and margin, and generates executive reports with source evidence.
 
@@ -125,13 +126,13 @@ Using the Microsoft Financial Sample dataset, the application analyzed 2014 perf
 |---|---:|
 | October revenue | $12,375,819.92 |
 | November revenue | $5,384,214.20 |
-| Revenue change | âˆ’$6,991,605.72 (âˆ’56.49%) |
-| Gross profit change | âˆ’$1,177,385.72 |
-| Gross margin change | âˆ’3.17 percentage points |
+| Revenue change | -$6,991,605.72 (-56.49%) |
+| Gross profit change | -$1,177,385.72 |
+| Gross margin change | -3.17 percentage points |
 
 The investigation identifies Carretera as the largest negative product revenue contributor, Germany as the largest negative geographic contributor, and Government as the largest negative segment contributor. VTT / Germany / Government is a leading negative intersection. These overlapping dimensions must not be added together.
 
-The annual review also identifies Enterprise's negative gross margin (âˆ’2.70%) and Government plus Small Business concentration (79.63% of revenue). These findings support targeted review of pricing, costs, sales mix and demand sensitivity, not conclusions about underlying causation.
+The annual review also identifies Enterprise's negative gross margin (-2.70%) and Government plus Small Business concentration (79.63% of revenue). These findings support targeted review of pricing, costs, sales mix and demand sensitivity, not conclusions about underlying causation.
 
 ## AI efficiency benchmarks
 
@@ -220,7 +221,7 @@ Release validation on the developer's Windows environment: **195 passed in 1.58 
 
 ## Author
 
-**Melvin Fang** â€” University of California San Diego, B.S. Business Economics, Minor in Finance.
+**Melvin Fang** - University of California San Diego, B.S. Business Economics, Minor in Finance.
 
 Built to demonstrate financial analysis, business intelligence, applied AI integration and software reliability.
 
@@ -244,4 +245,3 @@ The hosted app automatically validates and loads 700 sample records from the Mic
 - Improved typography, spacing, and readability.
 - Existing financial engine and AI workflows preserved.
 - All 198 automated regression tests passed.
-
