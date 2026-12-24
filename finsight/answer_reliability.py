@@ -1,6 +1,7 @@
 """Answer-first facts and explicitly labelled local action plans."""
 import re
 import math
+from html import escape
 
 def requested_count(question):
     q = question.lower()
@@ -23,6 +24,9 @@ def recommendation_count(question):
     return None
 
 def direct_answer(records, route, question=""):
+    comparison = revenue_comparison_answer(records)
+    if comparison:
+        return comparison
     if not route or route.get('mode') != 'ranking':
         return summary_answer(records, question) if not route or route.get('mode') == 'summary' else ''
     metric=route['metric']; dim=route['dimension']
@@ -57,6 +61,45 @@ def direct_answer(records, route, question=""):
             r = named[0]
             correction = f'\n\nThe calculated {label} ranking does not support the premise about {name(r)}: {fmt(metric,r["values"][metric])} [{r["evidence_id"]}].'
     return f'**{dim.title()} ranking by {label} ({direction})**\n\n'+'\n'.join(row(r) for r in rows)+ ('\n\nHistorical gross profit is not a forecast of incremental returns; test demand, capacity and marginal costs before scaling.' if metric=='gross_profit' else '') + distinction + correction
+
+
+def revenue_comparison_answer(records):
+    total = next((r for r in records if r['title'] in ('Total Revenue Change', 'Total financial change')), None)
+    if total is None:
+        return ''
+    values = total['values']
+    previous, current = values['previous_month'], values['current_month']
+    growth = values['growth']
+    change = f"{values['revenue_change']:+,.2f}"
+    if growth is not None:
+        change += f" ({growth:+.2%})"
+    sections = [
+        f"**Revenue change from {previous} to {current}: {change}** [{total['evidence_id']}]",
+        f"Revenue moved from **{values['previous_revenue']:,.2f}** to **{values['current_revenue']:,.2f}** "
+        "in source currency units.",
+    ]
+    groups = {}
+    for record in records:
+        if record['category'] == 'Revenue Contributor' or record['category'] in (
+            'Product contributors', 'Country contributors', 'Segment contributors'
+        ):
+            dimension, _, label = record['title'].partition(': ')
+            groups.setdefault(dimension, []).append((label, record))
+    for dimension, rows in groups.items():
+        rows.sort(key=lambda row: abs(row[1]['values']['revenue_change']), reverse=True)
+        table = [f'| {dimension} | {previous} | {current} | Change | Evidence |',
+                 '| --- | ---: | ---: | ---: | --- |']
+        for label, record in rows[:10]:
+            label = escape(' '.join(label.splitlines())).replace('|', '&#124;').replace('[', '&#91;').replace(']', '&#93;')
+            row = record['values']
+            table.append(f"| {label} | {row['previous_revenue']:,.2f} | {row['current_revenue']:,.2f} | "
+                         f"{row['revenue_change']:+,.2f} | [{record['evidence_id']}] |")
+        sections.append('\n'.join(table))
+        if len(rows) > 10:
+            sections.append(f'Showing the 10 largest absolute changes across {len(rows)} {dimension.lower()} groups.')
+    if len(groups) > 1:
+        sections.append('Each breakdown explains the same total change independently.')
+    return '\n\n'.join(sections)
 
 
 def summary_answer(records, question):

@@ -253,6 +253,23 @@ For a private deployment where authorized users may share workbook excerpts, res
 
 Before publishing, run `python -m pip check` and `python -m pytest -q`. The repository CI also runs the Chromium upload and Copilot smoke test.
 
+### Verify live Copilot before a release
+
+The regular regression suite uses simulated provider responses. The opt-in tests run the real client through workbook Q&A and executive reporting with generated workbooks and consent enabled. They need an existing working API configuration with both live flags enabled and can incur up to two OpenAI requests. Run them from an environment that can reach OpenAI.
+
+```powershell
+$env:FINSIGHT_RUN_LIVE_SMOKE='1'
+try {
+    .\.venv\Scripts\python.exe -m pytest -q tests/test_app_workflows.py -k with_real_openai
+} finally {
+    Remove-Item Env:FINSIGHT_RUN_LIVE_SMOKE
+}
+```
+
+A pass requires a correct worksheet citation with accepted model interpretation and an executive report with accepted AI-selected actions and valid evidence IDs. To verify a hosted instance separately, use the built-in demo to ask Copilot about the revenue change from `2014-11` to `2014-12` by product. Confirm the calculated comparison appears first. Then generate an executive report and check the recommendation heading for AI selection or the reason for fallback.
+
+If a live test reports HTTP 401, run `.\.venv\Scripts\python.exe -m finsight.ai_diagnostics` from the same PowerShell session. It reports precedence between the process environment and `.env`, and flags endpoint, organization, or project overrides using fixed labels with zero network requests. Root-level Streamlit secrets, where configured, can also set runtime variables when the app starts. The live tests display the recognized `invalid_api_key` or `ip_not_authorized` code when returned by OpenAI. An unclassified 401 calls for checking the existing credential and organization or project selection with the account owner.
+
 
 ## v0.17.0 - Modern Fintech Interface
 

@@ -1598,14 +1598,14 @@ with st.container(key=workspace_key(page)):
         st.caption(f"{compact_period(', '.join(sorted(df['date'].dt.to_period('M').astype(str).unique())))} · {len(df):,} records · {source}")
         metrics = show_metrics(df)
         audience = st.selectbox("Report audience", ["Executive leadership", "Finance management", "Board of directors"])
-        scope = (source, sheet, audience, hashlib.sha256(df.to_csv(index=False).encode()).hexdigest())
-        if st.session_state.get("report_scope") != scope:
-            st.session_state["report_scope"] = scope
-            st.session_state.pop("executive_report", None)
         report_demo = st.session_state.get("scenario_demo_source", False)
         report_ai = dataset_ai_available(demo=report_demo) and (report_demo or st.checkbox(
             "Allow AI to receive aggregated evidence for this uploaded dataset report",
             value=False, key=f"report_consent_{st.session_state.get('dataset_id')}"))
+        scope = (source, sheet, audience, report_ai, hashlib.sha256(df.to_csv(index=False).encode()).hexdigest())
+        if st.session_state.get("report_scope") != scope:
+            st.session_state["report_scope"] = scope
+            st.session_state.pop("executive_report", None)
         st.caption("OpenAI receives aggregated evidence and report instructions." if report_ai else "Reports use local calculations and recommendations.")
         if st.button("Generate Executive Report", type="primary"):
             st.session_state.pop("executive_report", None)
@@ -1664,8 +1664,13 @@ with st.container(key=workspace_key(page)):
             else:
                 st.caption("No highlights available under the current report rules.")
             st.caption("Priorities are illustrative review rules, not audited materiality thresholds. Segment exposure at or above 75% is flagged high. Lowest margin is a relative ranking, not proof of underperformance.")
-            with st.expander("Detailed management recommendations"):
+            recommendation_check = result.get("numerical_verification", {})
+            selected_actions = recommendation_check.get("selected_actions", 0)
+            recommendation_label = "AI-selected management recommendations" if selected_actions else "Rule-based management recommendations"
+            with st.expander(recommendation_label, expanded=True):
                 st.markdown(result.get("commentary") or result["answer"])
+                if recommendation_check.get("commentary_diagnostic"):
+                    st.caption(recommendation_check["commentary_diagnostic"])
                 st.caption("Financial findings are calculated locally. Actions are not established causes or guaranteed outcomes.")
             with st.expander("Supporting financial performance"):
                 tables = key_tables(records)

@@ -2,6 +2,8 @@ from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 import asyncio
+import json
+import os
 import sys
 
 import pandas as pd
@@ -103,7 +105,7 @@ def test_live_copilot_answers_lookups_and_outlooks(monkeypatch):
     def create(**request):
         requests.append(request)
         if "E0" in request["input"]:
-            return SimpleNamespace(output_text='[{"text":"Treat the downside as a planning sensitivity.","refs":["E0"]}]')
+            return SimpleNamespace(output_text='{"points":[{"text":"Treat the downside as a planning sensitivity.","refs":["E0"]}]}')
         return SimpleNamespace(output_text='{"items":[]}')
 
     monkeypatch.setattr("finsight.ai_engine.get_client", lambda: SimpleNamespace(responses=SimpleNamespace(create=create)))
@@ -125,6 +127,75 @@ def test_live_copilot_answers_lookups_and_outlooks(monkeypatch):
     assert "96,926,649.49" in outlook["focused_answer"]
     assert "planning sensitivity" in outlook["interpretation"].text
     assert len(requests) == 2
+
+
+def test_revenue_comparison_renders_figures_before_ai_actions(monkeypatch):
+    monkeypatch.setenv("FINSIGHT_LIVE_AI", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    requests = []
+
+    def create(**request):
+        requests.append(request)
+        return SimpleNamespace(output_text='{"items":[{"priority":"High","observation":"Revenue merits review.",'
+                                          '"action":"Review realized prices and sales volume.","evidence_ids":["E001"]}]}')
+
+    monkeypatch.setattr("finsight.ai_engine.get_client", lambda: SimpleNamespace(responses=SimpleNamespace(create=create)))
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
+    app.button(key="nav_AI Copilot").click().run()
+    app.chat_input[0].set_value("Explain the revenue change from 2014-11 to 2014-12 by product.").run()
+
+    assert not app.exception and not app.error
+    assert len(requests) == 1
+    result = app.session_state["ai_history"][-1]
+    direct = result["direct_answer"]
+    assert direct.startswith("**Revenue change from 2014-11 to 2014-12: +6,614,573.70 (+122.85%)** [E001]")
+    assert "5,384,214.20" in direct and "11,998,787.90" in direct
+    assert "| Product | 2014-11 | 2014-12 | Change | Evidence |" in direct
+    assert all(f"| {product} |" in direct for product in ("Amarilla", "Carretera", "Montana", "Paseo", "Velo", "VTT"))
+    assert result["verification"]["passed"]
+    rendered = [node.value for node in app.chat_message[-1].markdown]
+    assert rendered.index(direct) < rendered.index("**AI interpretation**")
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "rejected", "incomplete"])
+def test_executive_report_recommendation_provenance(monkeypatch, outcome):
+    monkeypatch.setenv("FINSIGHT_LIVE_AI", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    requests = []
+
+    def create(**request):
+        requests.append(request)
+        options = json.loads(request["input"])["options"]
+        choices = list({option["theme"]: option["id"] for option in options}.values())[:3]
+        if outcome == "rejected":
+            choices = [choices[0]] * 3
+        return SimpleNamespace(output_text=json.dumps({"choices": choices}), usage=SimpleNamespace(total_tokens=7371),
+                               status="incomplete" if outcome == "incomplete" else "completed")
+
+    monkeypatch.setattr("finsight.ai_engine.get_client", lambda: SimpleNamespace(responses=SimpleNamespace(create=create)))
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
+    app.button(key="nav_Financial Reports").click().run()
+    next(button for button in app.button if button.label == "Generate Executive Report").click().run()
+
+    assert not app.exception and not app.error
+    assert len(requests) == 1
+    assert requests[0]["text"]["format"]["name"] == "strategic_choices"
+    result = app.session_state["executive_report"]["result"]
+    check = result["numerical_verification"]
+    assert result["total_tokens"] == 7371
+    assert result["verification"]["passed"]
+    assert check["rendered_fields"] > 0
+    assert check["generated_synthesis"] is (outcome == "accepted")
+    if outcome == "accepted":
+        assert check["selected_actions"] == 3
+        assert result["commentary"].count("(AI-selected)") == 3
+        assert "rule-based" not in result["commentary"]
+        assert any(item.label == "AI-selected management recommendations" for item in app.expander)
+    else:
+        assert check["selected_actions"] == 0
+        expected = "Invalid strategic selection" if outcome == "rejected" else "action selection was incomplete"
+        assert expected in check["commentary_diagnostic"]
+        assert any(item.label == "Rule-based management recommendations" for item in app.expander)
 
 
 def test_excel_upload_replacement_and_recovery(monkeypatch):
@@ -259,7 +330,7 @@ def test_workbook_ai_requires_deployment_opt_in_and_user_consent(monkeypatch):
 
     def create(**request):
         calls.append(request)
-        return SimpleNamespace(output_text='[{"text":"The worksheet identifies the project lead.","refs":["E0"]}]')
+        return SimpleNamespace(output_text='{"points":[{"text":"The worksheet identifies the project lead.","refs":["E0"]}]}')
 
     monkeypatch.setattr("finsight.ai_engine.get_client", lambda: SimpleNamespace(responses=SimpleNamespace(create=create)))
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30).run()
@@ -276,6 +347,7 @@ def test_workbook_ai_requires_deployment_opt_in_and_user_consent(monkeypatch):
     next(box for box in app.checkbox if box.label == consent).check().run()
     app.chat_input[0].set_value("Who is the owner of Apollo?").run()
     assert len(calls) == 1 and not app.exception
+    assert calls[0]["text"]["format"]["strict"] is True
     answer = app.chat_message[-1].text[0].value
     assert answer.startswith("Owner: Casey (CSV!B2)")
     assert "The worksheet identifies the project lead." in app.chat_message[-1].text[1].value
@@ -288,3 +360,58 @@ def test_workbook_ai_requires_deployment_opt_in_and_user_consent(monkeypatch):
     assert not app.exception
     assert app.chat_message[-1].text[0].value == "Owner: Casey (CSV!B2)"
     assert "OpenAI could not be reached" in app.chat_message[-1].caption[0].value
+
+
+@pytest.mark.skipif(os.getenv("FINSIGHT_RUN_LIVE_SMOKE") != "1", reason="explicit live provider test opt-in required")
+def test_synthetic_workbook_with_real_openai():
+    from openpyxl import Workbook
+    from finsight.ai_config import dataset_ai_available, load_local_config
+    from finsight.api_guard import quota_status
+
+    load_local_config()
+    assert dataset_ai_available(), "Existing configuration must enable live AI for workbook uploads."
+    workbook = Workbook()
+    workbook.active.title = "Operations"
+    workbook.active.append(["Project", "Owner", "Amount"])
+    workbook.active.append(["Apollo", "Casey", 20])
+    workbook.active.append(["Beacon", "Ari", 30])
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=45).run()
+    app.button(key="nav_upload_dataset").click().run()
+    app.file_uploader[0].set_value(("synthetic-operations.xlsx", buffer.getvalue(), "application/octet-stream")).run()
+    next(box for box in app.checkbox if box.label == "Use AI interpretation for this workbook").check().run()
+    app.chat_input[0].set_value("Who is the owner of Apollo? Suggest a practical follow-up check.").run()
+
+    assert not app.exception and not app.error
+    replies = next(history for history in app.session_state["workbook_conversations"].values() if history)
+    reply = replies[-1][1]
+    assert "Owner: Casey (Operations!B2)" in reply.text
+    assert quota_status()[0]["used"] == 1
+    assert reply.interpretation.text, reply.interpretation.status
+
+
+@pytest.mark.skipif(os.getenv("FINSIGHT_RUN_LIVE_SMOKE") != "1", reason="explicit live provider test opt-in required")
+def test_synthetic_executive_report_with_real_openai():
+    from benchmarks.corpus import make_case
+    from finsight.ai_config import dataset_ai_available, load_local_config
+    from finsight.api_guard import quota_status
+
+    load_local_config()
+    assert dataset_ai_available(), "Existing configuration must enable live AI for workbook uploads."
+    workbook = make_case(1, "transaction")
+    app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=45).run()
+    app.button(key="nav_upload_dataset").click().run()
+    app.file_uploader[0].set_value((workbook.name, workbook.content, "application/octet-stream")).run()
+    app.button(key="nav_Financial Reports").click().run()
+    next(box for box in app.checkbox if box.label == "Allow AI to receive aggregated evidence for this uploaded dataset report").check().run()
+    next(button for button in app.button if button.label == "Generate Executive Report").click().run()
+
+    assert not app.exception and not app.error
+    result = app.session_state["executive_report"]["result"]
+    check = result["numerical_verification"]
+    assert result["verification"]["passed"] and check["rendered_fields"] > 0
+    assert quota_status()[0]["used"] == 1
+    assert check["generated_synthesis"], check["commentary_diagnostic"]
+    assert check["selected_actions"] == 3 and result["total_tokens"] > 0

@@ -4,9 +4,10 @@ import re
 import json
 from finsight.verification_engine import verify_claims
 
-from openai import OpenAI
+from openai import APIConnectionError, OpenAI
 from finsight.api_guard import GuardedClient, QuotaExceeded
 from finsight.ai_config import live_ai_available, load_local_config
+from finsight.ai_diagnostics import authentication_diagnostic
 
 from finsight.evidence_engine import (
     EvidenceRegistry,
@@ -227,15 +228,19 @@ def analyze_question(
     selected_model = model or MODEL
     findings = build_themes(registry.records, active_skills[0], (route or {}).get('direction'))
     requested_actions = recommendation_count(question)
+    executive_report = active_skills[0] == 'executive-reporting'
+    report_action_count = min(requested_actions or 3, 5, sum(bool(theme['facts'] and theme['actions']) for theme in findings))
     usage = None
-    raw = None
     diagnostic = None
+    action_only = False
     offline = not enabled or os.getenv("FINSIGHT_LIVE_AI", "0") != "1"
     if offline:
         selected_model = "Local rule-based demo (no AI request)"
         diagnostic = "Local recommendations used; no live AI request for this analysis."
     synthesis = ''
-    if not offline:
+    if executive_report and not offline and not report_action_count:
+        diagnostic = 'No evidence-backed actions are available for AI selection.'
+    elif not offline:
         try:
             from finsight.deterministic_report import parse_structured_commentary
             client = get_client()
@@ -245,7 +250,7 @@ def analyze_question(
             model_evidence = _evidence_for_model(registry.records, ranked, question)
             model_ids = [row["evidence_id"] for row in model_evidence]
             schema["properties"]["items"]["items"]["properties"]["evidence_ids"]["items"]["enum"] = model_ids
-            strategic_count = requested_actions if not ranked else None
+            strategic_count = (report_action_count if executive_report else requested_actions) if not ranked else None
             action_only = strategic_count is not None and 1 <= strategic_count <= 5
             if action_only:
                 from finsight.strategic_choices import select_plan
@@ -274,15 +279,18 @@ def analyze_question(
                         diagnostic = 'Some AI items withheld: ' + diagnostic
         except QuotaExceeded as exc:
             diagnostic=(str(exc) or 'Live AI usage limit reached') + '; local recommendations used.'
+        except APIConnectionError:
+            diagnostic = "OpenAI could not be reached. Showing calculated evidence."
         except Exception as error:
             status = getattr(error, "status_code", None)
             diagnostic = {
-                401: "OpenAI rejected the deployment credentials. Showing calculated evidence.",
                 404: "The configured OpenAI model is unavailable. Showing calculated evidence.",
                 429: "OpenAI rate or usage limit reached. Showing calculated evidence.",
             }.get(status, "OpenAI interpretation failed. Showing calculated evidence.")
+            if status == 401:
+                diagnostic = authentication_diagnostic(error) + " Showing calculated evidence."
     direct = direct_answer(registry.records, route, question)
-    plan, plan_diagnostic = complete_plan(synthesis, findings, requested_actions)
+    plan, plan_diagnostic = complete_plan(synthesis, findings, None if executive_report else requested_actions)
     local_plan = bool(plan_diagnostic and plan != synthesis)
     if plan_diagnostic:
         from finsight.copilot_ui import plan_status
@@ -295,7 +303,12 @@ def analyze_question(
         commentary = plan
     diagnostic = diagnostic or invalid
     if synthesis:
-        commentary = synthesis + '\n\n**Calculated supporting findings**\n\n' + commentary
+        if action_only:
+            selected_count = strategic_count
+        if executive_report and action_only:
+            commentary = synthesis
+        else:
+            commentary = synthesis + '\n\n**Calculated supporting findings**\n\n' + commentary
     answer,count=render_report(registry,commentary, ai_used=bool(synthesis))
     if direct:
         answer = direct + "\n\n" + answer

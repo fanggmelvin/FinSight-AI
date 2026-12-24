@@ -4,6 +4,7 @@ import json
 import re
 
 from finsight.api_guard import QuotaExceeded
+from finsight.ai_diagnostics import authentication_diagnostic
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,21 @@ def interpret_evidence(question, evidence, recent_questions=(), *, enabled, guid
         return Interpretation(status="AI is off for this dataset.")
     from finsight.ai_engine import MODEL, get_client
 
+    point = {
+        "type": "object",
+        "properties": {
+            "text": {"type": "string"},
+            "refs": {"type": "array", "items": {"type": "string", "enum": list(evidence)}},
+        },
+        "required": ["text", "refs"],
+        "additionalProperties": False,
+    }
+    schema = {
+        "type": "object",
+        "properties": {"points": {"type": "array", "items": point}},
+        "required": ["points"],
+        "additionalProperties": False,
+    }
     try:
         response = get_client().responses.create(
             model=MODEL,
@@ -28,8 +44,8 @@ def interpret_evidence(question, evidence, recent_questions=(), *, enabled, guid
                 "Keep the distinction between observed values, assumptions, and projections. "
                 "Do not claim causation, consistency across periods, or totals from excerpts. "
                 "Use qualitative language without digits, currencies or percentages. Python renders all figures. "
-                "Return only a JSON array with one or two objects containing text and refs, "
-                "where refs is an array of evidence IDs. Return an empty array if nothing useful can be added. "
+                "Include one or two points with text and evidence references, "
+                "or leave points empty if nothing useful can be added. "
                 + guidance
             ),
             input=json.dumps({
@@ -37,10 +53,11 @@ def interpret_evidence(question, evidence, recent_questions=(), *, enabled, guid
                 "recent_questions": [item[:400] for item in recent_questions[-3:]],
                 "evidence": evidence,
             }, ensure_ascii=False),
+            text={"format": {"type": "json_schema", "name": "grounded_interpretation", "strict": True, "schema": schema}},
         )
         if getattr(response, "status", None) == "incomplete":
             return Interpretation(status="The AI response was incomplete. Showing the calculated answer.")
-        points = json.loads(response.output_text)
+        points = json.loads(response.output_text)["points"]
         if points == []:
             return Interpretation(status="AI reviewed the evidence and had no additional finding.")
         if not isinstance(points, list) or not 1 <= len(points) <= 2:
@@ -64,5 +81,7 @@ def interpret_evidence(question, evidence, recent_questions=(), *, enabled, guid
         if getattr(error, "status_code", None) == 429:
             return Interpretation(status="OpenAI rate or usage limit reached. Showing the calculated answer.")
         if getattr(error, "status_code", None) == 401:
-            return Interpretation(status="OpenAI rejected the deployment credentials. Showing the calculated answer.")
+            return Interpretation(status=authentication_diagnostic(error) + " Showing the calculated answer.")
+        if getattr(error, "status_code", None) == 404:
+            return Interpretation(status="The configured OpenAI model is unavailable. Showing the calculated answer.")
         return Interpretation(status="OpenAI could not be reached. Showing the calculated answer.")
