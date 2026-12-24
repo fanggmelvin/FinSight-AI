@@ -1,28 +1,18 @@
-﻿[![Live Demo](https://img.shields.io/badge/Live_Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://finsight-by-melvin.streamlit.app/)
+﻿# FinSight AI
 
-# FinSight AI
+FinSight AI is a financial analysis copilot for Excel and CSV. It turns uploaded workbooks into dashboards, explains what contributed to changes in revenue and margin, and generates executive reports with source evidence.
 
-**Financial Analyst Copilot | Python Â· Streamlit Â· OpenAI**
+[Open the live demo](https://web--finsight--vv688cg2xjk4.code.run/) · [See the $6.99M revenue investigation](#financial-case-study) · [Review the benchmark](https://github.com/fanggmelvin/FinSight-AI/blob/review/finsight-ai-release/BENCHMARKS.md)
 
-FinSight AI turns structured financial data into interactive dashboards, evidence-linked performance investigations and management recommendations. Built as a finance and AI engineering portfolio project, it separates financial calculations from language-model decisions to make reporting more reproducible and reduce unsupported numerical claims.
+![FinSight financial overview showing revenue, gross profit, gross margin, and monthly charts](screenshots/deployed-overview.png)
 
-![Release](https://img.shields.io/badge/release-v0.16.0-blue) ![Tests](https://img.shields.io/badge/tests-195%20passed-brightgreen) ![Python](https://img.shields.io/badge/Python-3.14-blue)
+*Financial Overview captured from the deployed demo using 700 Microsoft Financial Sample records from September 2013 through December 2014.*
 
-## Project at a glance
+## What to try
 
-| Metric | Result |
-|---|---:|
-| Automated tests passed in local release validation | 195 |
-| Live regression workflows exercised successfully | 9 |
-| Application pages / bundled financial skills | 7 / 7 |
-| Sample dataset records | 700 |
-| 2014 sample revenue analyzed | $92.31M |
-| Observed token reduction across six workflows vs. v0.14.4 | 74.1% |
-| Observed revenue-investigation token reduction vs. v0.8.0 | 96.2% |
-
-## Business problem
-
-Analysts must reconcile financial data, explain changes in performance, prioritize risks and communicate findings to management. Unrestricted language-model reporting can introduce unsupported numbers or causal explanations. FinSight uses local financial computation and constrained AI action selection instead of asking a model to calculate or invent financial results.
+1. Open **Performance Drivers** and compare October and November 2014 under **Revenue change**. Explore the product, country, and segment breakdowns.
+2. Ask **AI Copilot** which segment warrants a profitability review. Open **Sources and calculations** to inspect its evidence.
+3. Upload a sample Excel workbook via **Change dataset** and ask Copilot for a value on a specific worksheet. Use **Financial Reports** with the built-in demo to generate an executive report.
 
 ## Application walkthrough
 
@@ -36,9 +26,8 @@ Analysts must reconcile financial data, explain changes in performance, prioriti
 | AI Copilot | Natural-language routing, evidence and contextual action selection |
 | Financial Reports | Executive reporting and management priorities |
 
-## Application screenshots
-
-The screenshots below show the full sample dataset (September 2013â€“December 2014, 700 records, approximately $118.73M revenue). The financial case study below uses only 2014.
+<details>
+<summary>Archived screenshots from an earlier interface</summary>
 
 ### Overview dashboard
 
@@ -81,6 +70,8 @@ Automatic routing, manual analysis modes and natural-language question entry.
 Financial filters, report audience selection and report generation controls.
 
 ![Executive reporting interface](screenshots/executive-report.png)
+
+</details>
 
 ## Architecture
 
